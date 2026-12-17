@@ -154,12 +154,110 @@
         dati = creaDati();
     }
 
-    // Email dell'amministratore: cambiala con quella reale.
-    // ATTENZIONE: nel prototipo il controllo avviene nel browser e NON è sicuro.
-    // Nella versione reale serve un login vero (backend con password o link via email).
-    const ADMIN_EMAIL = "Infinityspacebari@gmail.com";
+    // ACCOUNT E DATABASE
+    // Utenti, password e prenotazioni stanno nel database SQLite del server
+    // (avvia_localhost.py). Il browser non conosce né le password né l'email admin:
+    // chiede al server, che decide se l'utente è "admin" oppure "utente".
+    async function api(percorso, corpo) {
+        try {
+            const risposta = await fetch("/api/" + percorso, {
+                method: corpo ? "POST" : "GET",
+                headers: corpo ? { "Content-Type": "application/json" } : {},
+                body: corpo ? JSON.stringify(corpo) : undefined,
+                credentials: "same-origin"
+            });
+            const testo = await risposta.text();
+            let json = null;
+            try { json = JSON.parse(testo); } catch (e) { /* non è JSON */ }
+
+            if (json === null) {
+                // Risponde un server che non conosce il database (es. il vecchio server ancora aperto)
+                return {
+                    ok: false,
+                    stato: risposta.status,
+                    errore: "Il server aperto non gestisce il database. Chiudi tutte le finestre del vecchio server, riavvia avvia_localhost.bat e usa l'indirizzo che compare nella finestra nera."
+                };
+            }
+
+            return { ok: risposta.ok, stato: risposta.status, ...json };
+        } catch (errore) {
+            return {
+                ok: false,
+                stato: 0,
+                errore: "Server non raggiungibile. Avvia avvia_localhost.bat (o avvia_localhost.py) e apri http://localhost:8000."
+            };
+        }
+    }
 
     let amministratore = false;
+    let utenteCorrente = null;        // dati dell'utente connesso (anche dell'admin)
+    let datiUtentiAdmin = null;       // elenco utenti letto dal database (solo admin)
+    let caricandoUtenti = false;
+    let prenotazioniUtente = null;    // prenotazioni dell'utente connesso
+    let ultimaPagina = "home";        // ultima pagina vista (per tornare a "prenota" dopo registrazione)
+    let caricandoPrenotazioni = false;
+
+    // Aggiorna lo stato dopo un accesso o un ripristino della sessione
+    function impostaSessione(risposta) {
+        amministratore = risposta.ruolo === "admin";
+        utenteCorrente = risposta.ruolo ? risposta.utente : null;
+        datiUtentiAdmin = null;
+        prenotazioniUtente = null;
+    }
+
+    // OCCHIO PER MOSTRARE/NASCONDERE LA PASSWORD
+    const OCCHIO_APERTO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const OCCHIO_BARRATO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19C5 19 1 12 1 12a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>';
+
+    // Aggiunge l'occhio a destra di ogni campo password trovato nella parte di pagina indicata
+    function aggiungiOcchi(radice) {
+        radice.querySelectorAll('input[type="password"]').forEach(campo => {
+            if (campo.closest(".campo-password")) return;
+
+            const guscio = document.createElement("div");
+            guscio.className = "campo-password";
+            campo.parentNode.insertBefore(guscio, campo);
+            guscio.appendChild(campo);
+
+            const bottone = document.createElement("button");
+            bottone.type = "button";
+            bottone.className = "occhio";
+            bottone.setAttribute("aria-label", "Mostra password");
+            bottone.setAttribute("aria-pressed", "false");
+            bottone.innerHTML = OCCHIO_APERTO;
+            guscio.appendChild(bottone);
+        });
+    }
+
+    // Rimette le password nascoste (es. quando si riapre la finestra di accesso)
+    function nascondiPassword(radice) {
+        radice.querySelectorAll(".campo-password").forEach(guscio => {
+            guscio.querySelector("input").type = "password";
+            const bottone = guscio.querySelector(".occhio");
+            bottone.innerHTML = OCCHIO_APERTO;
+            bottone.setAttribute("aria-label", "Mostra password");
+            bottone.setAttribute("aria-pressed", "false");
+        });
+    }
+
+    document.addEventListener("click", evento => {
+        const bottone = evento.target.closest(".occhio");
+        if (!bottone) return;
+
+        const campo = bottone.parentNode.querySelector("input");
+        const mostra = campo.type === "password";
+
+        campo.type = mostra ? "text" : "password";
+        bottone.innerHTML = mostra ? OCCHIO_BARRATO : OCCHIO_APERTO;
+        bottone.setAttribute("aria-label", mostra ? "Nascondi password" : "Mostra password");
+        bottone.setAttribute("aria-pressed", String(mostra));
+    });
+
+    // Data/ora del database (UTC) in formato italiano
+    function dataDb(testo) {
+        const d = new Date(String(testo).replace(" ", "T") + "Z");
+        return isNaN(d) ? "" : d.toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
+    }
     let sezioneAdmin = "dashboard";
     let eventoScelto = null;
 
@@ -331,11 +429,14 @@
             prenota: paginaPrenota,
             registrati: paginaRegistrazione,
             contatti: paginaContatti,
+            utente: paginaUtente,
             admin: paginaAdmin
         };
 
         contenuto.innerHTML = (pagine[pagina] || paginaHome)();
+        if (pagina !== "registrati") ultimaPagina = pagina;
         aggiornaPreventivo();
+        aggiungiOcchi(contenuto);
         aggiornaMenuAdmin();
     }
 
@@ -358,6 +459,7 @@
         return `
             <section class="hero">
                 <div>
+                    <img class="logo-hero" src="logo-infinity.png" alt="Infinity Space Bari" width="150" height="150">
                     <span class="stato">System online • Bari Hub</span>
                     <h1>Infinity<br>Space Bari</h1>
                     <p>Un immersive hub dove vivere il tempo, non solo giocarlo.</p>
@@ -551,6 +653,25 @@
             <option value="${valore}" ${valore === preselezionata ? "selected" : ""}>${sicuro(testo)}</option>
         `;
 
+        // Per prenotare serve un account: senza accesso si mostra solo l'invito ad accedere
+        if (!utenteCorrente) {
+            return `
+                <h2>Prenota un posto</h2>
+
+                <div class="scheda">
+                    <h3>Accedi per prenotare</h3>
+                    <p>Per prenotare serve un account. Accedi con email e password: i tuoi dati
+                       verranno compilati in automatico. Se non hai ancora un account, registrati.</p>
+                    <div class="azioni">
+                        <button type="button" data-apri-accesso>Accedi</button>
+                        <a class="pulsante secondario" href="#registrati">Registrati</a>
+                    </div>
+                </div>
+            `;
+        }
+
+        const u = utenteCorrente;
+
         return `
             <h2>Prenota un posto</h2>
 
@@ -600,44 +721,14 @@
                         </fieldset>
                     ` : ""}
 
-                    <h3 class="titolo-dati">I tuoi dati</h3>
+                    <h3 class="titolo-dati">Prenoti come</h3>
 
-                    <div class="coppia">
-                        <div>
-                            <label for="nomePrenota">Nome</label>
-                            <input id="nomePrenota" name="nome" autocomplete="given-name" required>
-                        </div>
-                        <div>
-                            <label for="cognomePrenota">Cognome</label>
-                            <input id="cognomePrenota" name="cognome" autocomplete="family-name" required>
-                        </div>
+                    <div class="dati-account">
+                        <b>${sicuro(u.nome)} ${sicuro(u.cognome)}</b>
+                        <span>@${sicuro(u.nickname)}</span>
+                        <span>${sicuro(u.email)}</span>
+                        <small>Dati del tuo account: li trovi e li controlli in “Il mio profilo”.</small>
                     </div>
-
-                    <label for="emailPrenota">Email</label>
-                    <input id="emailPrenota" name="email" type="email" autocomplete="email" required>
-
-                    <label for="nicknamePrenota">Nickname / Username</label>
-                    <input id="nicknamePrenota" name="nickname" autocomplete="username"
-                           minlength="3" maxlength="20" pattern="[A-Za-z0-9._\\-]+"
-                           title="Da 3 a 20 caratteri: lettere, numeri, punto, trattino e underscore" required>
-
-                    <div class="coppia">
-                        <div>
-                            <label for="passwordPrenota">Password</label>
-                            <input id="passwordPrenota" name="password" type="password"
-                                   autocomplete="new-password" minlength="8" required>
-                        </div>
-                        <div>
-                            <label for="confermaPrenota">Conferma password</label>
-                            <input id="confermaPrenota" name="conferma" type="password"
-                                   autocomplete="new-password" minlength="8" required>
-                        </div>
-                    </div>
-                    <p class="errore" id="erroreConferma" role="alert"></p>
-
-                    <label for="nascitaPrenota">Data di nascita</label>
-                    <input id="nascitaPrenota" name="nascita" type="date" autocomplete="bday"
-                           min="1900-01-01" max="${giorno(0)}" required>
 
                     <p>
                         <input type="checkbox" required>
@@ -774,12 +865,6 @@
             nota.innerHTML = `<b>Di cosa si tratta</b><span>${sicuro(attivitaScelta.descrizione)}</span>`;
         }
 
-        // Le due password devono coincidere
-        const diverse = form.elements.conferma.value !== "" &&
-            form.elements.conferma.value !== form.elements.password.value;
-        form.elements.conferma.setCustomValidity(diverse ? "Le password non coincidono." : "");
-        document.getElementById("erroreConferma").textContent = diverse ? "Le password non coincidono." : "";
-
         const prev = calcolaPreventivo(new FormData(form));
 
         const elVoci = document.getElementById("riepilogoVoci");
@@ -810,7 +895,6 @@
     }
 
     // REGISTRAZIONE
-    const CHIAVE_UTENTI = "infinityUtenti";
     const CITTA = ["Bari", "Roma", "Milano", "Napoli", "Torino"];
 
     function paginaRegistrazione() {
@@ -868,34 +952,10 @@
                     <p id="erroreRegistrazione" class="errore" role="alert"></p>
 
                     <button>Crea account</button>
-                    <p class="nota">Prototipo: i dati restano solo in questo browser. La password non viene salvata in chiaro.</p>
+                    <p class="nota">I dati vengono salvati nel database del sito. La password non viene salvata in chiaro.</p>
                 </form>
             </div>
         `;
-    }
-
-    function leggiUtenti() {
-        try {
-            const lista = JSON.parse(localStorage.getItem(CHIAVE_UTENTI));
-            return Array.isArray(lista) ? lista : [];
-        } catch (errore) {
-            return [];
-        }
-    }
-
-    function inBase64(byte) {
-        return btoa(String.fromCharCode(...byte));
-    }
-
-    // Password -> hash con sale (PBKDF2): in memoria non resta mai il testo in chiaro
-    async function hashPassword(password, sale) {
-        const chiave = await crypto.subtle.importKey(
-            "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
-        );
-        const bit = await crypto.subtle.deriveBits(
-            { name: "PBKDF2", salt: sale, iterations: 200000, hash: "SHA-256" }, chiave, 256
-        );
-        return inBase64(new Uint8Array(bit));
     }
 
     // Controlla che le due password coincidano (messaggio nativo del browser)
@@ -913,64 +973,101 @@
         const fd = new FormData(form);
         errore.textContent = "";
 
-        const nome = fd.get("nome").trim();
-        const cognome = fd.get("cognome").trim();
-        const email = fd.get("email").trim().toLowerCase();
-        const nickname = fd.get("nickname").trim();
-        const password = fd.get("password");
-
-        if (!nome || !cognome) {
-            errore.textContent = "Inserisci nome e cognome.";
-            return;
-        }
-
+        const password = String(fd.get("password") || "");
         if (password !== fd.get("conferma")) {
             errore.textContent = "Le password non coincidono.";
             return;
         }
 
-        const utenti = leggiUtenti();
+        // I dati vanno nel database del server (la password viene salvata solo come hash)
+        const r = await api("registra", {
+            nome: String(fd.get("nome") || "").trim(),
+            cognome: String(fd.get("cognome") || "").trim(),
+            email: String(fd.get("email") || "").trim(),
+            nickname: String(fd.get("nickname") || "").trim(),
+            password,
+            conferma: String(fd.get("conferma") || ""),
+            nascita: fd.get("nascita") || "",
+            genere: fd.get("genere") || "",
+            citta: fd.get("citta") || ""
+        });
 
-        if (utenti.some(u => u.email === email)) {
-            errore.textContent = "Esiste già un account con questa email.";
+        if (!r.ok) {
+            errore.textContent = r.errore || "Registrazione non riuscita.";
             return;
         }
 
-        if (utenti.some(u => u.nickname.toLowerCase() === nickname.toLowerCase())) {
-            errore.textContent = "Questo nickname è già in uso.";
-            return;
-        }
-
-        if (!window.crypto || !crypto.subtle) {
-            errore.textContent = "Per proteggere la password apri il sito da un indirizzo sicuro (https).";
-            return;
-        }
-
-        try {
-            const sale = crypto.getRandomValues(new Uint8Array(16));
-
-            utenti.push({
-                id: Date.now(),
-                nome,
-                cognome,
-                email,
-                nickname,
-                nascita: fd.get("nascita") || "",
-                genere: fd.get("genere") || "",
-                citta: fd.get("citta"),
-                sale: inBase64(sale),
-                passwordHash: await hashPassword(password, sale),
-                creato: new Date().toISOString()
-            });
-
-            localStorage.setItem(CHIAVE_UTENTI, JSON.stringify(utenti));
-        } catch (eccezione) {
-            errore.textContent = "Non è stato possibile salvare la registrazione.";
-            return;
-        }
-
+        impostaSessione(r);
         mostraMessaggio("Registrazione completata!");
-        location.hash = "#home";
+        location.hash = ultimaPagina === "prenota" ? "#prenota" : "#utente";
+        cambiaPagina();
+    }
+
+    // AREA UTENTE
+    function paginaUtente() {
+        if (!utenteCorrente) {
+            return `
+                <h2>Area utente</h2>
+
+                <div class="scheda">
+                    <p>Accedi per vedere il tuo profilo e le tue prenotazioni.</p>
+                    <button type="button" data-apri-accesso>Accedi</button>
+                </div>
+            `;
+        }
+
+        if (prenotazioniUtente === null) caricaPrenotazioniUtente();
+
+        const u = utenteCorrente;
+        const riga = (etichetta, valore) => valore
+            ? `<li><span>${etichetta}</span><b>${sicuro(valore)}</b></li>`
+            : "";
+
+        const prenotazioni = prenotazioniUtente === null
+            ? "<p>Caricamento…</p>"
+            : prenotazioniUtente.errore
+                ? `<p class="errore">${sicuro(prenotazioniUtente.errore)}</p>`
+                : prenotazioniUtente.length === 0
+                    ? "<p>Non hai ancora prenotazioni.</p>"
+                    : `<ul class="profilo">${prenotazioniUtente.map(p => `
+                        <li>
+                            <span>${sicuro(p.titolo)}${p.durata ? " · " + sicuro(p.durata) : ""}
+                                <small>${sicuro(dataDb(p.creato))}</small></span>
+                            <b>${p.totale === null ? "Da definire" : eur(p.totale)}</b>
+                        </li>`).join("")}</ul>`;
+
+        return `
+            <h2>Il mio profilo</h2>
+
+            <div class="griglia">
+                <div class="scheda">
+                    <h3>${sicuro(u.nome)} ${sicuro(u.cognome)}</h3>
+                    <ul class="profilo">
+                        ${riga("Email", u.email)}
+                        ${riga("Nickname", u.nickname)}
+                        ${riga("Data di nascita", u.nascita)}
+                        ${riga("Genere", u.genere)}
+                        ${riga("Città", u.citta)}
+                        ${riga("Registrato il", dataDb(u.creato))}
+                    </ul>
+                    <button type="button" class="secondario" data-azione="esci">Esci</button>
+                </div>
+
+                <div class="scheda">
+                    <h3>Le mie prenotazioni</h3>
+                    ${prenotazioni}
+                </div>
+            </div>
+        `;
+    }
+
+    async function caricaPrenotazioniUtente() {
+        if (caricandoPrenotazioni) return;
+        caricandoPrenotazioni = true;
+        const r = await api("utente/prenotazioni");
+        prenotazioniUtente = r.ok ? r.prenotazioni : { errore: r.errore || "Impossibile leggere le prenotazioni." };
+        caricandoPrenotazioni = false;
+        if (location.hash === "#utente") cambiaPagina();
     }
 
     // CONTATTI
@@ -1001,106 +1098,84 @@
         `;
     }
 // SALVA PRENOTAZIONE
-    function salvaPrenotazione(form) {
-        const nome = String(form.get("nome") || "").trim();
-        const cognome = String(form.get("cognome") || "").trim();
-        const email = String(form.get("email") || "").trim();
-        const nickname = String(form.get("nickname") || "").trim();
-        const password = String(form.get("password") || "");
-        const conferma = String(form.get("conferma") || "");
-        const nascita = String(form.get("nascita") || "");
+    async function salvaPrenotazione(form) {
+        // I dati personali arrivano dall'account: serve aver fatto l'accesso
+        if (!utenteCorrente) {
+            mostraMessaggio("Accedi per prenotare.");
+            cambiaPagina();
+            return;
+        }
+
+        const { nome, cognome, email, nickname } = utenteCorrente;
+        const nascita = utenteCorrente.nascita || "";
         const preventivo = calcolaPreventivo(form);
 
-        // Controlli sui dati personali
-        if (!nome || !cognome || !email || !nickname || !nascita) {
-            mostraMessaggio("Compila tutti i campi.");
-            return;
-        }
-        if (!/^[A-Za-z0-9._-]{3,20}$/.test(nickname)) {
-            mostraMessaggio("Nickname: da 3 a 20 caratteri (lettere, numeri, . _ -).");
-            return;
-        }
-        if (password.length < 8) {
-            mostraMessaggio("La password deve avere almeno 8 caratteri.");
-            return;
-        }
-        if (password !== conferma) {
-            mostraMessaggio("Le password non coincidono.");
-            return;
-        }
-        if (nascita < "1900-01-01" || nascita > giorno(0)) {
-            mostraMessaggio("Data di nascita non valida.");
-            return;
-        }
         if (preventivo.errore) {
             mostraMessaggio(preventivo.errore);
             return;
         }
 
-        // NOTA: la password viene controllata ma NON salvata. Questo prototipo non ha
-        // un backend: memorizzarla nel browser (localStorage) non sarebbe sicuro.
         const servizi = preventivo.servizi.map(s => s.nome);
-        const anagrafica = { nickname, nascita };
+        let evento = null;
 
-        // Prenotazione di un evento
+        // Evento: controllo dei posti ancora liberi
         if (preventivo.tipo === "evento") {
-            const evento = dati.eventi.find(e => e.id === Number(preventivo.chiave));
-            const posti = preventivo.persone;
+            evento = dati.eventi.find(e => e.id === Number(preventivo.chiave));
 
             if (!evento ||
                 statoEvento(evento) === "Concluso" ||
                 !evento.pubblicato ||
-                posti > evento.posti - postiOccupati(evento)) {
+                preventivo.persone > evento.posti - postiOccupati(evento)) {
                 mostraMessaggio("Posti non disponibili.");
                 cambiaPagina();
                 return;
             }
+        }
 
+        // Salvataggio nel database: il server riconosce l'utente dalla sessione
+        const r = await api("prenota", {
+            prenotazione: {
+                tipo: preventivo.tipo,
+                titolo: preventivo.titolo,
+                durata: preventivo.durata || "",
+                persone: preventivo.persone,
+                servizi,
+                totale: preventivo.totale
+            }
+        });
+
+        if (!r.ok) {
+            if (r.stato === 401) {
+                // sessione scaduta: si torna alla richiesta di accesso
+                utenteCorrente = null;
+                amministratore = false;
+                aggiornaMenuAdmin();
+                cambiaPagina();
+                mostraMessaggio("Sessione scaduta: accedi di nuovo.");
+                return;
+            }
+            mostraMessaggio(r.errore || "Prenotazione non riuscita.");
+            return;
+        }
+
+        // I posti degli eventi restano nell'elenco eventi, per il conteggio dei posti liberi
+        if (evento) {
             evento.iscritti.push({
                 id: Date.now(),
                 nome: `${nome} ${cognome}`,
                 email,
-                posti,
+                posti: preventivo.persone,
                 presente: false,
-                ...anagrafica,
+                nickname,
+                nascita,
                 servizi,
                 totale: preventivo.totale
             });
+            salvaDati();
         }
 
-        // Prenotazione di una postazione a ore
-        if (preventivo.tipo === "att") {
-            dati.postazioni = dati.postazioni || [];
-
-            dati.postazioni.push({
-                id: Date.now(),
-                attivita: preventivo.titolo,
-                durata: preventivo.durata,
-                persone: preventivo.persone,
-                nome: `${nome} ${cognome}`,
-                email,
-                ...anagrafica,
-                servizi,
-                totale: preventivo.totale
-            });
-        }
-
-        // Iscrizione a un'attività Infinity Space
-        if (preventivo.tipo === "prog") {
-            dati.attivitaInfinity = dati.attivitaInfinity || [];
-
-            dati.attivitaInfinity.push({
-                id: Date.now(),
-                attivita: preventivo.titolo,
-                nome: `${nome} ${cognome}`,
-                email,
-                ...anagrafica,
-                servizi,
-                totale: preventivo.totale
-            });
-        }
-
-        salvaDati();
+        datiUtentiAdmin = null;
+        prenotazioniUtente = null;
         mostraMessaggio("Prenotazione registrata!");
         cambiaPagina();
     }
@@ -1113,7 +1188,7 @@
 
                 <div class="scheda">
                     <p>Questa area è riservata agli amministratori di Infinity Space.</p>
-                    <button type="button" data-apri-accesso>Accedi con l’email</button>
+                    <button type="button" data-apri-accesso>Accedi</button>
                 </div>
             `;
         }
@@ -1125,6 +1200,7 @@
                 <button data-sezione="dashboard">Dashboard</button>
                 <button data-sezione="eventi">Eventi</button>
                 <button data-sezione="iscritti">Iscritti</button>
+                <button data-sezione="utenti">Utenti</button>
                 <button data-sezione="locandine">Locandine</button>
                 <button data-sezione="report">Report</button>
                 <button data-azione="esci">Esci</button>
@@ -1138,10 +1214,77 @@
         if (sezioneAdmin === "dashboard") return dashboard();
         if (sezioneAdmin === "eventi") return gestioneEventi();
         if (sezioneAdmin === "iscritti") return gestioneIscritti();
+        if (sezioneAdmin === "utenti") return gestioneUtenti();
         if (sezioneAdmin === "locandine") return generatoreLocandine();
         if (sezioneAdmin === "report") return report();
 
         return dashboard();
+    }
+
+    // UTENTI E PRENOTAZIONI LETTI DAL DATABASE
+    function gestioneUtenti() {
+        if (datiUtentiAdmin === null) {
+            caricaUtentiAdmin();
+            return '<div class="scheda"><p>Caricamento dal database…</p></div>';
+        }
+
+        if (datiUtentiAdmin.errore) {
+            return `<div class="scheda"><p class="errore">${sicuro(datiUtentiAdmin.errore)}</p></div>`;
+        }
+
+        const { utenti, prenotazioni } = datiUtentiAdmin;
+
+        return `
+            <h3>Utenti registrati (${utenti.length})</h3>
+            <div class="scheda tabella-db">
+                <table>
+                    <thead><tr><th>ID</th><th>Nome</th><th>Email</th><th>Nickname</th><th>Nascita</th><th>Città</th><th>Ruolo</th><th>Registrato</th></tr></thead>
+                    <tbody>
+                        ${utenti.map(u => `
+                            <tr>
+                                <td>${u.id}</td>
+                                <td>${sicuro(u.nome)} ${sicuro(u.cognome)}</td>
+                                <td>${sicuro(u.email)}</td>
+                                <td>${sicuro(u.nickname)}</td>
+                                <td>${sicuro(u.nascita || "")}</td>
+                                <td>${sicuro(u.citta || "")}</td>
+                                <td>${u.ruolo === "admin" ? "<b>admin</b>" : "utente"}</td>
+                                <td>${sicuro(dataDb(u.creato))}</td>
+                            </tr>
+                        `).join("")}
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>Prenotazioni nel database (${prenotazioni.length})</h3>
+            <div class="scheda tabella-db">
+                ${prenotazioni.length === 0 ? "<p>Nessuna prenotazione.</p>" : `
+                <table>
+                    <thead><tr><th>Data</th><th>Utente</th><th>Prenotazione</th><th>Persone</th><th>Servizi</th><th>Totale</th></tr></thead>
+                    <tbody>
+                        ${prenotazioni.map(p => `
+                            <tr>
+                                <td>${sicuro(dataDb(p.creato))}</td>
+                                <td>${sicuro(p.nome)}<br><small>${sicuro(p.email)}</small></td>
+                                <td>${sicuro(p.titolo)}${p.durata ? "<br><small>" + sicuro(p.durata) + "</small>" : ""}</td>
+                                <td>${p.persone}</td>
+                                <td>${sicuro(p.servizi.join(", "))}</td>
+                                <td>${p.totale === null ? "Da definire" : eur(p.totale)}</td>
+                            </tr>
+                        `).join("")}
+                    </tbody>
+                </table>`}
+            </div>
+        `;
+    }
+
+    async function caricaUtentiAdmin() {
+        if (caricandoUtenti) return;
+        caricandoUtenti = true;
+        const r = await api("admin/utenti");
+        datiUtentiAdmin = r.ok ? r : { errore: r.errore || "Impossibile leggere il database." };
+        caricandoUtenti = false;
+        if (sezioneAdmin === "utenti" && location.hash === "#admin") cambiaPagina();
     }
 
     // DASHBOARD
@@ -1489,6 +1632,7 @@
 
         if (sezione) {
             sezioneAdmin = sezione;
+            if (sezione === "utenti") datiUtentiAdmin = null;   // rilegge il database
             cambiaPagina();
             return;
         }
@@ -1598,6 +1742,7 @@
 
     // ===== ACCESSO AMMINISTRATORE (con email) =====
     const linkAdmin = document.getElementById("linkAdmin");
+    const linkUtente = document.getElementById("linkUtente");
     const btnAccedi = document.getElementById("btnAccedi");
     const dialogo = document.getElementById("dialogAccesso");
     const formAccesso = document.getElementById("formAccesso");
@@ -1605,26 +1750,45 @@
 
     function aggiornaMenuAdmin() {
         linkAdmin.hidden = !amministratore;
-        btnAccedi.textContent = amministratore ? "Esci" : "Accedi";
+        linkUtente.hidden = !utenteCorrente || amministratore;
+        btnAccedi.textContent = utenteCorrente ? "Esci" : "Accedi";
     }
 
-    function esciAdmin() {
+    async function esciAdmin() {
+        await api("esci", {});
         amministratore = false;
+        utenteCorrente = null;
+        datiUtentiAdmin = null;
+        prenotazioniUtente = null;
         location.hash = "#home";
         cambiaPagina();
         mostraMessaggio("Disconnesso.");
+    }
+
+    aggiungiOcchi(formAccesso);
+
+    // Piccola spia nella finestra di accesso: dice se il server con il database risponde
+    async function controllaServer() {
+        const spia = document.getElementById("statoServer");
+        spia.className = "stato-server";
+        spia.textContent = "Controllo del server…";
+        const r = await api("sessione");
+        spia.classList.add(r.ok ? "ok" : "no");
+        spia.textContent = r.ok ? "● Database collegato" : "● " + (r.errore || "Server non raggiungibile.");
     }
 
     function apriAccesso() {
         impostaMenu(false);
         erroreAccesso.textContent = "";
         formAccesso.reset();
+        nascondiPassword(formAccesso);
         dialogo.showModal();
+        controllaServer();
         document.getElementById("emailAccesso").focus();
     }
 
     btnAccedi.addEventListener("click", () => {
-        if (amministratore) {
+        if (utenteCorrente) {
             impostaMenu(false);
             esciAdmin();
         } else {
@@ -1639,20 +1803,30 @@
     document.getElementById("annullaAccesso").addEventListener("click", () => dialogo.close());
     document.getElementById("linkRegistrati").addEventListener("click", () => dialogo.close());
 
-    formAccesso.addEventListener("submit", evento => {
+    // Accesso: email + password vengono controllate dal database del server.
+    // Se l'account è dell'amministratore si apre l'area admin, altrimenti l'area utente.
+    formAccesso.addEventListener("submit", async evento => {
         evento.preventDefault();
 
-        const email = formAccesso.elements.email.value.trim().toLowerCase();
+        const email = formAccesso.elements.email.value.trim();
+        const password = formAccesso.elements.password.value;
+        erroreAccesso.textContent = "";
 
-        if (email === ADMIN_EMAIL.toLowerCase()) {
-            amministratore = true;
-            dialogo.close();
-            location.hash = "#admin";
-            cambiaPagina();
-            mostraMessaggio("Accesso effettuato!");
-        } else {
-            erroreAccesso.textContent = "Questa email non è abilitata all’area riservata.";
+        const r = await api("accedi", { email, password });
+
+        if (!r.ok) {
+            erroreAccesso.textContent = r.errore || "Email o password non corretti.";
+            return;
         }
+
+        impostaSessione(r);
+        dialogo.close();
+        // Se l'accesso parte dalla pagina di prenotazione, si resta lì con i dati già compilati
+        if (location.hash !== "#prenota") {
+            location.hash = amministratore ? "#admin" : "#utente";
+        }
+        cambiaPagina();
+        mostraMessaggio("Accesso effettuato!");
     });
 
     // Il logo riporta sempre alla home (anche se sei già lì)
@@ -1752,6 +1926,8 @@
                 box.remove();
                 document.body.classList.remove("intro-attiva");
                 removeEventListener("resize", misura);
+                // Finita l'intro la chat torna visibile
+                try { if (window.Tawk_API && Tawk_API.showWidget) Tawk_API.showWidget(); } catch (e) {}
             }, 900);
         }
 
@@ -1766,5 +1942,13 @@
     window.addEventListener("hashchange", cambiaPagina);
 
     cambiaPagina();
+
+    // Se l'utente era già connesso (cookie di sessione), ripristina l'accesso
+    api("sessione").then(r => {
+        if (!r.ok || !r.ruolo) return;
+        impostaSessione(r);
+        aggiornaMenuAdmin();
+        if (["#admin", "#utente", "#prenota"].includes(location.hash)) cambiaPagina();
+    });
 
 })();

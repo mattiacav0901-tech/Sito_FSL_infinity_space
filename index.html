@@ -6,6 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
     <title>Infinity Space Bari</title>
+    <link rel="icon" type="image/png" href="logo-infinity.png">
+    <link rel="apple-touch-icon" href="logo-infinity.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,7 +58,7 @@
 
 
     <nav aria-label="Menu principale">
-        <a class="logo" href="#home" id="logoHome" aria-label="Infinity Space Bari – torna alla home"><img class="logo-img" src="logo.png" alt="" width="44" height="44">INFINITY SPACE</a>
+        <a class="logo" href="#home" id="logoHome" aria-label="Infinity Space Bari – torna alla home"><img class="logo-img" src="logo-menu.png" alt="" width="50" height="50">INFINITY SPACE</a>
 
         <button class="hamburger" id="hamburger" type="button"
                 aria-label="Apri il menu" aria-expanded="false" aria-controls="menu">
@@ -72,6 +74,7 @@
             <a href="#prenota">Prenota</a>
             <a href="#contatti">Contatti</a>
             <a href="#admin" id="linkAdmin" hidden>Area admin</a>
+            <a href="#utente" id="linkUtente" hidden>Il mio profilo</a>
             <a class="social" href="https://www.instagram.com/infinityspace.bari/" target="_blank" rel="noopener noreferrer" aria-label="Instagram @infinityspace.bari"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg><span>Instagram</span></a>
             <button type="button" class="accedi" id="btnAccedi">Accedi</button>
         </div>
@@ -85,10 +88,13 @@
     <dialog id="dialogAccesso" aria-labelledby="titoloAccesso">
         <form id="formAccesso" novalidate>
             <h2 id="titoloAccesso">Accedi</h2>
-            <p>Inserisci l’email per entrare nell’area riservata.</p>
+            <p>Accedi con la tua email e password.</p>
             <label for="emailAccesso">Email</label>
             <input id="emailAccesso" name="email" type="email" autocomplete="email" required>
+            <label for="passwordAccesso">Password</label>
+            <input id="passwordAccesso" name="password" type="password" autocomplete="current-password" required>
             <p id="erroreAccesso" class="errore" role="alert"></p>
+            <p id="statoServer" class="stato-server" aria-live="polite"></p>
             <div class="azioni">
                 <button type="submit">Accedi</button>
                 <button type="button" class="secondario" id="annullaAccesso">Annulla</button>
@@ -98,12 +104,29 @@
     </dialog>
 
     <footer>
+        <img class="logo-footer" src="logo-infinity.png" alt="Infinity Space" width="140" height="140">
         <b>INFINITY SPACE</b> · Corso Italia 207, Bari (BA)<br>
         Immersive Gaming &amp; Entertainment Hub<br>
         <a href="https://www.instagram.com/infinityspace.bari/" target="_blank" rel="noopener noreferrer">Instagram @infinityspace.bari</a>
     </footer>
 
     <div id="messaggio"></div>
+
+    <!--Start of Tawk.to Script-->
+    <script type="text/javascript">
+    var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
+    // Durante l'intro la chat resta nascosta: non deve coprire il pulsante "Salta intro"
+    Tawk_API.onLoad=function(){ if(document.body.classList.contains("intro-attiva")) Tawk_API.hideWidget(); };
+    (function(){
+    var s1=document.createElement("script"),s0=document.getElementsByTagName("script")[0];
+    s1.async=true;
+    s1.src='https://embed.tawk.to/6b239fe3ad5197440577f9d5/1ka1ih4jo';
+    s1.charset='UTF-8';
+    s1.setAttribute('crossorigin','*');
+    s0.parentNode.insertBefore(s1,s0);
+    })();
+    </script>
+    <!--End of Tawk.to Script-->
 
 </body>
 </html>

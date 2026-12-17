@@ -763,7 +763,7 @@ body.intro-attiva { overflow: hidden; }
     position: absolute;
     left: 10%;
     right: 10%;
-    bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     z-index: 2;
     height: 3px;
     background: rgba(139, 61, 255, 0.2);
@@ -786,8 +786,9 @@ body.intro-attiva { overflow: hidden; }
 
 .intro-salta {
     position: absolute;
-    right: 16px;
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
     z-index: 4;
     min-height: 0;
     padding: 7px 14px;
@@ -810,13 +811,12 @@ body.intro-attiva { overflow: hidden; }
 nav a.logo { display: inline-flex; align-items: center; gap: 10px; }
 nav a.logo::before { display: none; }
 nav a.logo .logo-img {
-    width: 44px;
-    height: 44px;
+    width: 50px;
+    height: 50px;
     object-fit: contain;
-    mix-blend-mode: screen;
-    filter: drop-shadow(0 0 6px rgba(190, 70, 255, 0.55));
+    filter: brightness(1.35) drop-shadow(0 0 5px rgba(190, 70, 255, 0.85));
 }
-@media (max-width: 600px) { nav a.logo .logo-img { width: 36px; height: 36px; } }
+@media (max-width: 600px) { nav a.logo .logo-img { width: 40px; height: 40px; } }
 
 
 /* ==========================================================
@@ -1040,3 +1040,97 @@ input[type="date"] { color-scheme: dark; }
 
 .coppia { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 @media (max-width: 600px) { .coppia { grid-template-columns: 1fr; } }
+
+
+/* ==========================================================
+   AREA UTENTE E TABELLE DEL DATABASE
+   ========================================================== */
+.profilo { margin: 0 0 14px; padding: 0; list-style: none; }
+.profilo li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--bordo); color: #d9cdf2; }
+.profilo li small { display: block; color: var(--grigio); }
+.profilo li b { color: var(--bianco); text-align: right; }
+
+.tabella-db { overflow-x: auto; }
+.tabella-db table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tabella-db th, .tabella-db td { padding: 8px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--bordo); }
+.tabella-db th { color: var(--viola-chiaro); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+.tabella-db small { color: var(--grigio); }
+
+
+/* ==========================================================
+   OCCHIO PER MOSTRARE LA PASSWORD
+   ========================================================== */
+.campo-password { position: relative; margin-top: 6px; }
+.campo-password input { margin-top: 0; padding-right: 52px; }
+
+.campo-password .occhio {
+    all: unset;
+    box-sizing: border-box;
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    color: var(--viola-chiaro);
+    cursor: pointer;
+    transition: color 0.2s, background 0.2s;
+}
+.campo-password .occhio:hover { color: #fff; background: rgba(139, 61, 255, 0.25); }
+.campo-password .occhio[aria-pressed="true"] { color: #4dff88; }
+.campo-password .occhio:focus-visible { outline: 2px solid var(--viola-chiaro); outline-offset: 1px; }
+
+/* spia dello stato del server nella finestra di accesso */
+.stato-server { margin: 10px 0 0; font-size: 13px; line-height: 1.4; color: var(--grigio); }
+.stato-server.ok { color: #4dff88; }
+.stato-server.no { color: #ff9a3c; }
+.stato-server:empty { display: none; }
+
+/* ===== DATI DELL'ACCOUNT NELLA PRENOTAZIONE ===== */
+.dati-account {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    align-items: baseline;
+    padding: 14px 16px;
+    background: rgba(139, 61, 255, .08);
+    border: 1px solid var(--bordo);
+    border-radius: 10px;
+}
+
+.dati-account span {
+    color: var(--grigio);
+}
+
+.dati-account small {
+    flex-basis: 100%;
+    color: var(--grigio);
+}
+
+
+/* ---------- LOGO COMPLETO (home e piè di pagina) ---------- */
+/* L'immagine ha lo sfondo trasparente: si appoggia sullo sfondo animato */
+.logo-hero,
+.logo-footer {
+    display: block;
+    height: auto;
+    object-fit: contain;
+    filter: drop-shadow(0 0 14px rgba(163, 92, 255, 0.45));
+}
+
+.logo-hero {
+    width: 150px;
+    margin: 0 0 6px -8px;
+}
+
+.logo-footer {
+    width: 140px;
+    margin: 0 auto 10px;
+}
+
+@media (max-width: 600px) {
+    .logo-hero { width: 112px; }
+}

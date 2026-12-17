@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genera accesso admin – Infinity Space</title>
+<style>
+  body { margin: 0; padding: 24px; background: #07040f; color: #f5f0ff; font-family: system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 22px; color: #c9a8ff; }
+  label { display: block; margin-top: 14px; font-size: 14px; color: #c9a8ff; }
+  input { width: 100%; box-sizing: border-box; padding: 12px; margin-top: 6px; color: #fff; background: #0b0618; border: 1px solid #5b2bb5; border-radius: 8px; font-size: 16px; }
+  button { margin-top: 18px; padding: 12px 22px; font-size: 16px; font-weight: 700; color: #fff; background: #7a2de0; border: 0; border-radius: 8px; cursor: pointer; }
+  pre { margin-top: 18px; padding: 14px; overflow-x: auto; background: #0b0618; border: 1px solid #4dff88; border-radius: 8px; font-size: 13px; }
+  .nota { margin-top: 18px; font-size: 14px; color: #b9aedd; line-height: 1.5; }
+  .nota b { color: #ff9a3c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Genera l'accesso admin</h1>
+  <p class="nota">Scrivi email e password che vuoi usare. La pagina crea le "impronte" cifrate da incollare in <code>script.js</code>, al posto del blocco <code>ADMIN_ACCESSO</code>. Tutto avviene nel tuo browser: nulla viene inviato.</p>
+
+  <label for="e">Email admin</label>
+  <input id="e" type="email" autocomplete="off">
+  <label for="p">Password (almeno 12 caratteri)</label>
+  <input id="p" type="text" autocomplete="off">
+  <button id="b" type="button">Genera</button>
+
+  <pre id="out" hidden></pre>
+
+  <p class="nota"><b>Importante:</b> tieni questo file solo sul tuo computer, non caricarlo online insieme al sito.
+  Aprilo da <code>http://localhost</code> (con il server locale) oppure da una pagina https.</p>
+</main>
+<script>
+  const b64 = byte => btoa(String.fromCharCode(...byte));
+
+  // Stesso calcolo usato da script.js: PBKDF2-SHA256, 200000 giri, sale casuale
+  async function impronta(testo) {
+    const sale = crypto.getRandomValues(new Uint8Array(16));
+    const chiave = await crypto.subtle.importKey("raw", new TextEncoder().encode(testo), "PBKDF2", false, ["deriveBits"]);
+    const bit = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: sale, iterations: 200000, hash: "SHA-256" }, chiave, 256);
+    return { sale: b64(sale), hash: b64(new Uint8Array(bit)) };
+  }
+
+  document.getElementById("b").addEventListener("click", async () => {
+    const out = document.getElementById("out");
+    const email = document.getElementById("e").value.trim().toLowerCase();
+    const pass = document.getElementById("p").value;
+    out.hidden = false;
+    if (!window.crypto || !crypto.subtle) { out.textContent = "Apri questa pagina da http://localhost o da https."; return; }
+    if (!email || pass.length < 12) { out.textContent = "Inserisci l'email e una password di almeno 12 caratteri."; return; }
+    const e = await impronta(email), p = await impronta(pass);
+    out.textContent =
+`const ADMIN_ACCESSO = {
+    saleEmail: "${e.sale}",
+    emailHash: "${e.hash}",
+    salePassword: "${p.sale}",
+    passwordHash: "${p.hash}"
+};`;
+  });
+</script>
+</body>
+</html>
