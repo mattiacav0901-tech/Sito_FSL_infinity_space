@@ -326,6 +326,11 @@
                 <p>${sicuro(evento.descrizione)}</p>
                 <p>Prezzo: ${evento.prezzo} €</p>
                 <p>Posti disponibili: ${liberi}</p>
+                <p class="conto" data-conto="${evento.data}T${evento.ora}"></p>
+                <div class="azioni-evento">
+                    <button type="button" class="secondario" data-azione="ics" data-id="${evento.id}">📅 Aggiungi al calendario</button>
+                    <button type="button" class="secondario" data-azione="wa" data-id="${evento.id}">💬 Condividi su WhatsApp</button>
+                </div>
 
                 ${liberi > 0 && statoEvento(evento) !== "Concluso"
                     ? `<button data-azione="prenota" data-id="${evento.id}">Prenota</button>`
@@ -417,6 +422,8 @@
     };
 
     // NAVIGAZIONE
+    let paginaMostrata = "home";
+
     function cambiaPagina() {
         const pagina = location.hash.slice(1) || "home";
 
@@ -426,6 +433,7 @@
             servizi: paginaServizi,
             prezzi: paginaPrezzi,
             eventi: paginaEventi,
+            classifica: paginaClassifica,
             prenota: paginaPrenota,
             registrati: paginaRegistrazione,
             contatti: paginaContatti,
@@ -435,6 +443,7 @@
 
         contenuto.innerHTML = (pagine[pagina] || paginaHome)();
         if (pagina !== "registrati") ultimaPagina = pagina;
+        paginaMostrata = pagine[pagina] ? pagina : "home";
         aggiornaPreventivo();
         aggiungiOcchi(contenuto);
         aggiornaMenuAdmin();
@@ -1071,6 +1080,91 @@
     }
 
     // CONTATTI
+    // ===== ORARI E STATO "APERTO / CHIUSO" =====
+    // Minuti dalla mezzanotte, per giorno (0 = domenica ... 6 = sabato)
+    const ORARI = {
+        0: { apre: 7 * 60, chiude: 22 * 60 },
+        1: { apre: 7 * 60, chiude: 14 * 60 },   // lunedì
+        2: { apre: 7 * 60, chiude: 22 * 60 },
+        3: { apre: 7 * 60, chiude: 22 * 60 },
+        4: { apre: 7 * 60, chiude: 22 * 60 },
+        5: { apre: 7 * 60, chiude: 22 * 60 },
+        6: { apre: 7 * 60, chiude: 22 * 60 }
+    };
+    const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+
+    // Numero WhatsApp in formato internazionale, solo cifre (es. "393331234567").
+    // Finché è vuoto il pulsante WhatsApp resta spento.
+    const TELEFONO_WHATSAPP = "";
+    const INDIRIZZO_MAPPE = "Infinity Space, Corso Italia 207, Bari";
+
+    function oraRoma(data) {
+        // Si usa sempre l'ora di Bari, anche se chi guarda la pagina è in un altro fuso
+        const parti = new Intl.DateTimeFormat("en-GB", {
+            timeZone: "Europe/Rome", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false
+        }).formatToParts(data);
+        const valore = tipo => parti.find(p => p.type === tipo).value;
+        const giorno = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[valore("weekday")];
+        const ore = Number(valore("hour")) % 24;
+        return { giorno, minuti: ore * 60 + Number(valore("minute")) };
+    }
+
+    function formatoOra(minuti) {
+        return String(Math.floor(minuti / 60)).padStart(2, "0") + ":" + String(minuti % 60).padStart(2, "0");
+    }
+
+    function statoApertura(data = new Date()) {
+        const { giorno, minuti } = oraRoma(data);
+        const oggi = ORARI[giorno];
+
+        if (minuti >= oggi.apre && minuti < oggi.chiude) {
+            const mancano = oggi.chiude - minuti;
+            return {
+                aperto: true,
+                testo: mancano <= 60
+                    ? `Aperto ora · chiude tra ${mancano} min`
+                    : `Aperto ora · chiude alle ${formatoOra(oggi.chiude)}`
+            };
+        }
+
+        if (minuti < oggi.apre) {
+            return { aperto: false, testo: `Chiuso · apre oggi alle ${formatoOra(oggi.apre)}` };
+        }
+
+        const domani = ORARI[(giorno + 1) % 7];
+        return { aperto: false, testo: `Chiuso · riapre domani alle ${formatoOra(domani.apre)}` };
+    }
+
+    function htmlStatoApertura() {
+        const stato = statoApertura();
+        return `<p class="stato-apertura" data-stato="${stato.aperto ? "aperto" : "chiuso"}" role="status"><i aria-hidden="true"></i><span>${stato.testo}</span></p>`;
+    }
+
+    // Tiene aggiornato l'indicatore se la pagina resta aperta
+    setInterval(() => {
+        document.querySelectorAll(".stato-apertura").forEach(el => {
+            const stato = statoApertura();
+            el.dataset.stato = stato.aperto ? "aperto" : "chiuso";
+            el.querySelector("span").textContent = stato.testo;
+        });
+    }, 30000);
+
+    function pulsantiContatti() {
+        const mappe = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(INDIRIZZO_MAPPE);
+        const icMappe = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+        const icChat = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.4 7.5L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12z"/></svg>';
+
+        const whatsapp = TELEFONO_WHATSAPP
+            ? `<a class="pulsante" href="https://wa.me/${TELEFONO_WHATSAPP}?text=${encodeURIComponent("Ciao Infinity Space! Vorrei avere delle informazioni.")}" target="_blank" rel="noopener noreferrer">${icChat}Scrivici su WhatsApp</a>`
+            : `<span class="pulsante disattivo" aria-disabled="true">${icChat}WhatsApp: numero da inserire</span>`;
+
+        return `
+            <div class="contatti-azioni">
+                <a class="pulsante" href="${mappe}" target="_blank" rel="noopener noreferrer">${icMappe}Apri in Google Maps</a>
+                ${whatsapp}
+            </div>`;
+    }
+
     function paginaContatti() {
         return `
             <h2>Contatti e orari</h2>
@@ -1081,10 +1175,12 @@
                     <p>Indirizzo: Corso Italia 207, Bari (BA)</p>
                     <p>Telefono: da inserire</p>
                     <p>Email: da inserire</p>
+                    ${pulsantiContatti()}
                 </div>
 
                 <div class="scheda">
                     <h3>Orari</h3>
+                    ${htmlStatoApertura()}
                     <p>Lunedì: 07:00 - 14:00</p>
                     <p>Martedì - Domenica: 07:00 - 22:00</p>
                 </div>
@@ -1140,7 +1236,8 @@
                 durata: preventivo.durata || "",
                 persone: preventivo.persone,
                 servizi,
-                totale: preventivo.totale
+                totale: preventivo.totale,
+                data: evento ? evento.data : ""
             }
         });
 
@@ -1740,6 +1837,207 @@
     window.addEventListener("hashchange", evidenziaVoce);
     evidenziaVoce();
 
+    // ===== SUONI RETRÒ (opzionali, partono spenti) =====
+    const suoni = (() => {
+        const btn = document.getElementById("btnSuoni");
+        const ICONA_ON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg><span>Suoni</span>';
+        const ICONA_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6"/><path d="m21 9-5 6"/></svg><span>Suoni</span>';
+        let attivi = false;
+        let ctx = null;
+
+        try { attivi = localStorage.getItem("suoni") === "1"; } catch (e) {}
+
+        function aggiorna() {
+            btn.innerHTML = attivi ? ICONA_ON : ICONA_OFF;
+            btn.setAttribute("aria-pressed", attivi);
+            btn.setAttribute("aria-label", attivi ? "Disattiva i suoni" : "Attiva i suoni");
+            btn.title = attivi ? "Suoni attivi" : "Suoni disattivati";
+        }
+
+        // Il browser permette l'audio solo dopo un clic: il contesto nasce al primo suono
+        function audio() {
+            if (!ctx) {
+                const Contesto = window.AudioContext || window.webkitAudioContext;
+                if (!Contesto) return null;
+                ctx = new Contesto();
+            }
+            if (ctx.state === "suspended") ctx.resume();
+            return ctx;
+        }
+
+        function bip(f1 = 720, f2 = 1080, ritardo = 0) {
+            if (!attivi) return;
+            const c = audio();
+            if (!c) return;
+            const t = c.currentTime + ritardo;
+            const osc = c.createOscillator();
+            const vol = c.createGain();
+            osc.type = "square";
+            osc.frequency.setValueAtTime(f1, t);
+            osc.frequency.setValueAtTime(f2, t + 0.045);
+            vol.gain.setValueAtTime(0.0001, t);
+            vol.gain.exponentialRampToValueAtTime(0.05, t + 0.005);
+            vol.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+            osc.connect(vol).connect(c.destination);
+            osc.start(t);
+            osc.stop(t + 0.12);
+        }
+
+        // rumore filtrato che sale (su = true) o scende (su = false) di frequenza
+        function whoosh(su = true, durata = 0.4) {
+            if (!attivi) return;
+            const c = audio();
+            if (!c) return;
+            const t = c.currentTime;
+            const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * durata), c.sampleRate);
+            const dati = buffer.getChannelData(0);
+            for (let i = 0; i < dati.length; i++) dati[i] = Math.random() * 2 - 1;
+
+            const sorgente = c.createBufferSource();
+            sorgente.buffer = buffer;
+            const filtro = c.createBiquadFilter();
+            filtro.type = "bandpass";
+            filtro.Q.value = 1.2;
+            filtro.frequency.setValueAtTime(su ? 300 : 2600, t);
+            filtro.frequency.exponentialRampToValueAtTime(su ? 2600 : 300, t + durata);
+            const vol = c.createGain();
+            vol.gain.setValueAtTime(0.0001, t);
+            vol.gain.exponentialRampToValueAtTime(0.16, t + durata * 0.45);
+            vol.gain.exponentialRampToValueAtTime(0.0001, t + durata);
+
+            sorgente.connect(filtro).connect(vol).connect(c.destination);
+            sorgente.start(t);
+        }
+
+        function salto() {
+            whoosh(true, 2.2);
+            [523, 659, 784, 1047].forEach((f, i) => bip(f, f * 1.5, 0.25 + i * 0.12));
+        }
+
+        btn.addEventListener("click", () => {
+            attivi = !attivi;
+            try { localStorage.setItem("suoni", attivi ? "1" : "0"); } catch (e) {}
+            aggiorna();
+        });
+
+        // "bip" a ogni clic sul menu (parte dopo il pulsante suoni, quindi si sente solo quando li accendi)
+        nav.addEventListener("click", evento => {
+            if (evento.target.closest("a, button")) bip();
+        });
+
+        aggiorna();
+        return { bip, whoosh, salto };
+    })();
+
+    // ===== EASTER EGG: codice Konami / 5 tocchi sul logo in fondo =====
+    let iperspazioAttivo = false;
+
+    function lanciaIperspazio() {
+        if (iperspazioAttivo || document.body.classList.contains("intro-attiva")) return;
+        iperspazioAttivo = true;
+        mostraMessaggio("Codice segreto sbloccato: salto nell'iperspazio!");
+        suoni.salto();
+
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            setTimeout(() => { iperspazioAttivo = false; }, 2500);
+            return;
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.className = "iperspazio";
+        canvas.setAttribute("aria-hidden", "true");
+        document.body.appendChild(canvas);
+        const ctx = canvas.getContext("2d");
+        const stelle = Array.from({ length: 320 }, () => ({
+            x: (Math.random() - 0.5) * 2, y: (Math.random() - 0.5) * 2, z: Math.random()
+        }));
+        const DURATA = 3200;
+        const inizio = performance.now();
+        let larghezza, altezza;
+
+        function misura() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            larghezza = canvas.width = innerWidth * dpr;
+            altezza = canvas.height = innerHeight * dpr;
+        }
+        misura();
+        addEventListener("resize", misura);
+
+        function frame(ora) {
+            const t = ora - inizio;
+            if (t > DURATA) {
+                canvas.classList.add("fine");
+                removeEventListener("resize", misura);
+                setTimeout(() => { canvas.remove(); iperspazioAttivo = false; }, 600);
+                return;
+            }
+
+            // accelera fino a metà, poi rallenta
+            const velocita = 0.004 + Math.pow(Math.sin(Math.PI * t / DURATA), 1.5) * 0.07;
+            const cx = larghezza / 2, cy = altezza / 2, scala = Math.max(larghezza, altezza) * 0.15;
+
+            // la scia sfuma senza coprire il sito
+            ctx.globalCompositeOperation = "destination-out";
+            ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+            ctx.fillRect(0, 0, larghezza, altezza);
+            ctx.globalCompositeOperation = "source-over";
+
+            for (const st of stelle) {
+                const zPrima = st.z;
+                st.z -= velocita;
+                if (st.z <= 0.02) {
+                    st.x = (Math.random() - 0.5) * 2;
+                    st.y = (Math.random() - 0.5) * 2;
+                    st.z = 1;
+                    continue;
+                }
+                ctx.strokeStyle = st.z < 0.4 ? "#ffffff" : "#a35cff";
+                ctx.globalAlpha = Math.min(1, 1.2 - st.z);
+                ctx.lineWidth = (1.6 - st.z) * (larghezza > 900 ? 2 : 1.4);
+                ctx.beginPath();
+                ctx.moveTo(cx + (st.x / zPrima) * scala, cy + (st.y / zPrima) * scala);
+                ctx.lineTo(cx + (st.x / st.z) * scala, cy + (st.y / st.z) * scala);
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+            requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+    }
+
+    const CODICE_KONAMI = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
+    let posizioneKonami = 0;
+
+    document.addEventListener("keydown", evento => {
+        // mentre si scrive in un campo il codice non conta
+        if (evento.target.closest && evento.target.closest("input, textarea, select")) return;
+        const tasto = evento.key.length === 1 ? evento.key.toLowerCase() : evento.key;
+        if (tasto === CODICE_KONAMI[posizioneKonami]) {
+            posizioneKonami++;
+            if (posizioneKonami === CODICE_KONAMI.length) {
+                posizioneKonami = 0;
+                lanciaIperspazio();
+            }
+        } else {
+            posizioneKonami = tasto === CODICE_KONAMI[0] ? 1 : 0;
+        }
+    });
+
+    // Versione per smartphone: 5 tocchi veloci sul logo in fondo alla pagina
+    const logoFooter = document.querySelector(".logo-footer");
+    let tocchiLogo = [];
+    if (logoFooter) {
+        logoFooter.addEventListener("click", () => {
+            const ora = Date.now();
+            tocchiLogo = tocchiLogo.filter(t => ora - t < 3000);
+            tocchiLogo.push(ora);
+            if (tocchiLogo.length >= 5) {
+                tocchiLogo = [];
+                lanciaIperspazio();
+            }
+        });
+    }
+
     // ===== ACCESSO AMMINISTRATORE (con email) =====
     const linkAdmin = document.getElementById("linkAdmin");
     const linkUtente = document.getElementById("linkUtente");
@@ -1939,7 +2237,154 @@
     })();
 
     // AVVIO DEL PROGRAMMA
-    window.addEventListener("hashchange", cambiaPagina);
+    // ===== TRANSIZIONE TRA LE PAGINE =====
+    // Onda viola che copre lo schermo, cambia la pagina "al buio" e poi si ritira.
+    // I tempi (ms) devono restare allineati a quelli del CSS (sezione TRANSIZIONE).
+    const transizione = document.getElementById("transizione");
+    const trNome = document.getElementById("trNome");
+    const NOMI_PAGINE = {
+        home: "Home", lan: "Sala LAN", servizi: "Attività", prezzi: "Prezzi", eventi: "Eventi",
+        prenota: "Prenota", classifica: "Classifica", registrati: "Registrati", contatti: "Contatti",
+        utente: "Il mio profilo", admin: "Area admin"
+    };
+    const TR_ENTRA = 360;   // l'onda copre lo schermo
+    const TR_ATTESA = 80;   // pausa a schermo coperto
+    const TR_ESCE = 400;    // l'onda si ritira
+    let trFase = "ferma";   // ferma | entra | esce
+
+    function paginaRichiesta() {
+        const p = location.hash.slice(1) || "home";
+        return NOMI_PAGINE[p] ? p : "home";
+    }
+
+    function vaiPagina() {
+        // L'onda sta ancora coprendo: lo scambio leggerà l'hash più recente
+        if (trFase === "entra") {
+            trNome.textContent = NOMI_PAGINE[paginaRichiesta()];
+            return;
+        }
+
+        const ridotto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const senzaAnimazione = !transizione || ridotto || trFase === "esce"
+            || document.body.classList.contains("intro-attiva")
+            || paginaRichiesta() === paginaMostrata;
+
+        if (senzaAnimazione) {
+            cambiaPagina();
+            return;
+        }
+
+        trFase = "entra";
+        trNome.textContent = NOMI_PAGINE[paginaRichiesta()];
+        transizione.className = "entra";
+        suoni.whoosh(true, 0.4);
+
+        setTimeout(() => {
+            cambiaPagina();
+            scrollTo({ top: 0, left: 0, behavior: "instant" });
+            trNome.textContent = NOMI_PAGINE[paginaMostrata];
+
+            setTimeout(() => {
+                trFase = "esce";
+                transizione.className = "esce";
+                suoni.whoosh(false, 0.4);
+                setTimeout(() => {
+                    transizione.className = "";
+                    trFase = "ferma";
+                }, TR_ESCE);
+            }, TR_ATTESA);
+        }, TR_ENTRA);
+    }
+
+
+    // ===== EVENTI: conto alla rovescia, calendario (.ics), WhatsApp =====
+    function aggiornaConti() {
+        document.querySelectorAll("[data-conto]").forEach(el => {
+            const ms = new Date(el.dataset.conto) - Date.now();
+            if (isNaN(ms)) return;
+            if (ms <= 0) { el.textContent = "⏱ L'evento è iniziato!"; return; }
+            const g = Math.floor(ms / 864e5), o = Math.floor(ms % 864e5 / 36e5),
+                  m = Math.floor(ms % 36e5 / 6e4), sec = Math.floor(ms % 6e4 / 1e3);
+            el.textContent = `⏱ Mancano ${g}g ${o}h ${m}m ${sec}s`;
+        });
+    }
+    setInterval(aggiornaConti, 1000);
+
+    function scaricaIcs(ev) {
+        const inizio = new Date(ev.data + "T" + ev.ora), fine = new Date(inizio.getTime() + 2 * 36e5);
+        const f = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0")
+            + "T" + String(d.getHours()).padStart(2, "0") + String(d.getMinutes()).padStart(2, "0") + "00";
+        const t = x => String(x ?? "").replace(/[\\;,]/g, "\\$&").replace(/\n/g, "\\n");
+        const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Infinity Space Bari//IT", "BEGIN:VEVENT",
+            `UID:evento-${ev.id}@infinityspace.bari`, `DTSTAMP:${f(new Date())}`,
+            `DTSTART;TZID=Europe/Rome:${f(inizio)}`, `DTEND;TZID=Europe/Rome:${f(fine)}`,
+            `SUMMARY:${t(ev.titolo)} – Infinity Space`, `DESCRIPTION:${t(ev.descrizione)}`,
+            "LOCATION:Corso Italia 207\\, Bari", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+        a.download = "infinity-space-evento.ics";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    document.addEventListener("click", e => {
+        const b = e.target.closest('[data-azione="ics"],[data-azione="wa"]');
+        if (!b) return;
+        const ev = dati.eventi.find(x => x.id === Number(b.dataset.id));
+        if (!ev) return;
+        if (b.dataset.azione === "ics") return scaricaIcs(ev);
+        const testo = `${ev.titolo} da Infinity Space Bari – ${formattaData(ev.data)} ore ${ev.ora}. Vieni anche tu! ${location.origin}/#eventi`;
+        window.open("https://wa.me/?text=" + encodeURIComponent(testo), "_blank", "noopener");
+    });
+
+    // ===== CLASSIFICA TORNEI =====
+    function disegnaClassifica(righe) {
+        const c = document.getElementById("classificaCorpo");
+        if (!c) return;
+        c.innerHTML = righe.length
+            ? righe.map((r, i) => `<tr><td>${["🥇", "🥈", "🥉"][i] || i + 1}</td><td>${sicuro(r.nickname)}</td><td>${r.punti}</td></tr>`).join("")
+            : '<tr><td colspan="3">Ancora nessun punteggio.</td></tr>';
+    }
+
+    async function caricaClassifica() {
+        const r = await api("classifica");
+        disegnaClassifica(r.ok ? r.classifica : []);
+    }
+
+    function paginaClassifica() {
+        setTimeout(caricaClassifica, 0);
+        return `
+            <section class="classifica">
+                <h2>Classifica tornei</h2>
+                <p>I punti dei tornei di Infinity Space, per nickname.</p>
+                <table class="tabella-classifica"><thead><tr><th>#</th><th>Nickname</th><th>Punti</th></tr></thead>
+                <tbody id="classificaCorpo"><tr><td colspan="3">Caricamento…</td></tr></tbody></table>
+                ${amministratore ? `
+                <form id="formClassifica" class="azioni-evento" novalidate>
+                    <input name="nickname" placeholder="Nickname" minlength="3" maxlength="20" required>
+                    <input name="punti" type="number" placeholder="Punti da aggiungere" min="-1000" max="1000" required>
+                    <button type="submit">Aggiorna</button>
+                </form>` : ""}
+            </section>`;
+    }
+
+    document.addEventListener("submit", async e => {
+        if (e.target.id !== "formClassifica") return;
+        e.preventDefault();
+        const f = new FormData(e.target);
+        const r = await api("admin/classifica", { nickname: f.get("nickname"), punti: Number(f.get("punti")) });
+        if (!r.ok) return mostraMessaggio(r.errore || "Aggiornamento non riuscito.");
+        disegnaClassifica(r.classifica);
+        e.target.reset();
+        mostraMessaggio("Classifica aggiornata!");
+    });
+
+    // ===== APP INSTALLABILE =====
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+        navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+
+    window.addEventListener("hashchange", vaiPagina);
 
     cambiaPagina();
 

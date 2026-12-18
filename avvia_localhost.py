@@ -32,7 +32,10 @@ import secrets
 import sqlite3
 import sys
 import threading
+import smtplib
 import time
+from email.message import EmailMessage
+from datetime import timedelta
 import webbrowser
 from contextlib import closing
 from datetime import date
@@ -57,7 +60,7 @@ ADMIN_HASH_INIZIALE = "iy6PPUaYH1WhNcw7RwJ0GPd/S7r3myBoD0l3a4B6eDg="
 # Solo questi tipi di file vengono pubblicati: database e codice del server restano privati.
 ESTENSIONI_PUBBLICHE = {
     ".html", ".css", ".js", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico",
-    ".gif", ".woff", ".woff2", ".mp4", ".webm", ".txt", ".json",
+    ".gif", ".woff", ".woff2", ".mp4", ".webm", ".txt", ".json", ".webmanifest",
 }
 
 SCHEMA = """
@@ -91,6 +94,10 @@ CREATE TABLE IF NOT EXISTS prenotazioni (
     totale    REAL,
     creato    TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS classifica (
+    nickname TEXT PRIMARY KEY COLLATE NOCASE,
+    punti    INTEGER NOT NULL DEFAULT 0
+);
 """
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -119,6 +126,11 @@ def verifica_password(password, sale_b64, hash_b64):
 def inizializza_db():
     with closing(db()) as c, c:
         c.executescript(SCHEMA)
+        for colonna in ("data TEXT", "promemoria INTEGER NOT NULL DEFAULT 0"):   # database già esistenti
+            try:
+                c.execute("ALTER TABLE prenotazioni ADD COLUMN " + colonna)
+            except sqlite3.OperationalError:
+                pass
         if not c.execute("SELECT 1 FROM utenti WHERE ruolo = 'admin'").fetchone():
             esistente = c.execute("SELECT id FROM utenti WHERE email = ?",
                                   (ADMIN_EMAIL_INIZIALE,)).fetchone()
@@ -255,6 +267,7 @@ class Gestore(http.server.SimpleHTTPRequestHandler):
         ".html": "text/html; charset=utf-8",
         ".png": "image/png",
         ".svg": "image/svg+xml",
+        ".webmanifest": "application/manifest+json",
     }
 
     def __init__(self, *args, **kwargs):
@@ -311,6 +324,8 @@ class Gestore(http.server.SimpleHTTPRequestHandler):
                 ("POST", "prenota"): self.api_prenota,
                 ("GET", "utente/prenotazioni"): self.api_mie_prenotazioni,
                 ("GET", "admin/utenti"): self.api_admin_utenti,
+                ("GET", "classifica"): self.api_classifica,
+                ("POST", "admin/classifica"): self.api_admin_classifica,
             }
             rotta = rotte.get((metodo, nome))
             if not rotta:
@@ -472,6 +487,12 @@ class Gestore(http.server.SimpleHTTPRequestHandler):
         if (not isinstance(servizi, list) or len(servizi) > 20 or
                 not all(isinstance(s, str) and len(s) <= 80 for s in servizi)):
             raise ErroreApi(400, "Servizi non validi.")
+        data_ev = campo_testo(p, "data", "Data", 10, False)
+        if data_ev:
+            try:
+                date.fromisoformat(data_ev)
+            except ValueError:
+                raise ErroreApi(400, "Data non valida.")
         totale = p.get("totale")
         if totale is not None and (not isinstance(totale, (int, float)) or isinstance(totale, bool)
                                    or not 0 <= totale <= 100000):
@@ -480,10 +501,10 @@ class Gestore(http.server.SimpleHTTPRequestHandler):
         with closing(db()) as c, c:
             utente = self.richiedi_utente(c)          # 401 se non ha fatto l'accesso
             c.execute(
-                "INSERT INTO prenotazioni (utente_id, tipo, titolo, durata, persone, servizi, totale) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO prenotazioni (utente_id, tipo, titolo, durata, persone, servizi, totale, data) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (utente["id"], tipo, titolo, durata, persone,
-                 json.dumps(servizi, ensure_ascii=False), totale))
+                 json.dumps(servizi, ensure_ascii=False), totale, data_ev or None))
         return 201, {"ok": True}, None
 
     def api_mie_prenotazioni(self, _):
@@ -508,10 +529,66 @@ class Gestore(http.server.SimpleHTTPRequestHandler):
         return 200, {"utenti": utenti, "prenotazioni": prenotazioni}, None
 
     @staticmethod
+    def classifica_righe(c):
+        return [{"nickname": r["nickname"], "punti": r["punti"]} for r in
+                c.execute("SELECT nickname, punti FROM classifica ORDER BY punti DESC, nickname LIMIT 50")]
+
+    def api_classifica(self, _):
+        with closing(db()) as c:
+            return 200, {"classifica": self.classifica_righe(c)}, None
+
+    def api_admin_classifica(self, d):
+        nick = campo_testo(d, "nickname", "Nickname", 20)
+        if not NICK_RE.match(nick):
+            raise ErroreApi(400, "Nickname: da 3 a 20 caratteri (lettere, numeri, . _ -).")
+        punti = d.get("punti")
+        if not isinstance(punti, int) or isinstance(punti, bool) or not -1000 <= punti <= 1000:
+            raise ErroreApi(400, "Punti non validi (da -1000 a 1000).")
+        with closing(db()) as c, c:
+            self.richiedi_utente(c, solo_admin=True)
+            c.execute("INSERT INTO classifica (nickname, punti) VALUES (?, ?) "
+                      "ON CONFLICT(nickname) DO UPDATE SET punti = punti + excluded.punti", (nick, punti))
+            return 200, {"classifica": self.classifica_righe(c)}, None
+
+    @staticmethod
     def prenotazione_json(r):
         return {"id": r["id"], "tipo": r["tipo"], "titolo": r["titolo"], "durata": r["durata"],
                 "persone": r["persone"], "servizi": json.loads(r["servizi"] or "[]"),
                 "totale": r["totale"], "creato": r["creato"]}
+
+
+# ---------------------------------------------------------------- promemoria email
+# Imposta le variabili d'ambiente SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASS, SMTP_FROM
+# (es. un account Gmail con "password per le app"). Senza SMTP_HOST i promemoria restano spenti.
+def invia_promemoria():
+    host = os.environ.get("SMTP_HOST")
+    if not host:
+        print("  Promemoria email: spenti (manca SMTP_HOST)")
+        return
+    while True:
+        try:
+            domani = (date.today() + timedelta(days=1)).isoformat()
+            with closing(db()) as c:
+                righe = c.execute("SELECT p.id, p.titolo, p.persone, u.nome, u.email FROM prenotazioni p "
+                                  "JOIN utenti u ON u.id = p.utente_id WHERE p.data = ? AND p.promemoria = 0",
+                                  (domani,)).fetchall()
+            for r in righe:
+                m = EmailMessage()
+                m["Subject"] = f"Promemoria: {r['titolo']} domani da Infinity Space"
+                m["From"] = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER", "")
+                m["To"] = r["email"]
+                m.set_content(f"Ciao {r['nome']},\ndomani hai {r['titolo']} ({r['persone']} persone) da Infinity Space, "
+                              "Corso Italia 207, Bari.\nTi aspettiamo!")
+                with smtplib.SMTP(host, int(os.environ.get("SMTP_PORT", "587")), timeout=20) as s:
+                    s.starttls()
+                    if os.environ.get("SMTP_USER"):
+                        s.login(os.environ["SMTP_USER"], os.environ.get("SMTP_PASS", ""))
+                    s.send_message(m)
+                with closing(db()) as c, c:
+                    c.execute("UPDATE prenotazioni SET promemoria = 1 WHERE id = ?", (r["id"],))
+        except Exception as e:
+            sys.stderr.write(f"  Promemoria: errore {e!r}\n")
+        time.sleep(3600)
 
 
 def avvia():
@@ -538,6 +615,7 @@ def avvia():
     print("  Per fermare il server premi CTRL+C")
     print("=" * 58)
 
+    threading.Thread(target=invia_promemoria, daemon=True).start()
     threading.Timer(0.8, lambda: webbrowser.open(indirizzo)).start()
     try:
         server.serve_forever()

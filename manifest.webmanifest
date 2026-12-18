@@ -1,0 +1,17 @@
+{
+  "name": "Infinity Space Bari",
+  "short_name": "Infinity Space",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07040f",
+  "theme_color": "#07040f",
+  "lang": "it",
+  "icons": [
+    {
+      "src": "logo-infinity.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
